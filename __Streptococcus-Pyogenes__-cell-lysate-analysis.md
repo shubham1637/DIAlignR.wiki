@@ -1,6 +1,6 @@
 # OpenSWATH
 
-[OpenMS (v 2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore) is ran as following:
+[OpenMS (v2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore) is ran as following:
 
 ```
 OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath_maps \
@@ -21,7 +21,7 @@ The chromatograms were converted to sqMass format using
 `OpenSwathMzMLFileCacher -in filename.chrom.mzML -out filename.chrom.sqMass -lossy_compression false -threads 8`
 
 # pyProphet
-Next, we scored the features using [pyprophet v2.1.0](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore), with mergeing all the features into a single file:
+Next, we scored the features using [pyprophet (v2.1.0)](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore), with mergeing all the features into a single file:
 ```
 pyprophet merge --template=lib.pqp --out=Strep.merged.osw osw/*.osw
 pyprophet score --in=Strep.merged.osw --classifier=XGBoost --level=ms1ms2 --ss_initial_fdr=0.10 --threads 8
