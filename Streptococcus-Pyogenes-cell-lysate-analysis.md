@@ -1,4 +1,6 @@
-[OpenSWATH (v 2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore) is ran as following:
+# OpenSWATH
+
+[OpenMS (v 2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore) is ran as following:
 
 ```
 OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath_maps \
@@ -18,4 +20,24 @@ OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath
 The chromatograms were converted to sqMass format using    
 `OpenSwathMzMLFileCacher -in filename.chrom.mzML -out filename.chrom.sqMass -lossy_compression false -threads 8`
 
-Next, we scored the features using pyProphet. We first merge all the features into a single file:
+# pyProphet
+Next, we scored the features using [pyprophet v2.1.0](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore), with mergeing all the features into a single file:
+```
+pyprophet merge --template=lib.pqp --out=Strep.merged.osw osw/*.osw
+pyprophet score --in=Strep.merged.osw --classifier=XGBoost --level=ms1ms2 --ss_initial_fdr=0.10 --threads 8
+pyprophet peptide --in=Strep.merged.osw --context=run-specific
+pyprophet peptide --in=Strep.merged.osw --context=experiment-wide
+pyprophet peptide --in=Strep.merged.osw --context=global
+pyprophet protein --in=Strep.merged.osw --context=run-specific
+pyprophet protein --in=Strep.merged.osw --context=experiment-wide
+pyprophet protein --in=Strep.merged.osw --context=global
+```
+
+We can export the table now without performing cross-run alignment.   
+`pyprophet export --in=Strep.merged.osw --out=Strep.tsv --format=legacy_merged --max_global_peptide_qvalue 0.05 --max_global_protein_qvalue 0.05`
+
+# DIAlignR
+We prefer to use progressive alignment for single-column and fewer runs. As, we will get a master chromatogram for each peptide which is helpful for visualization.
+## Progressive alignment
+## MST alignment
+## Star alignment
