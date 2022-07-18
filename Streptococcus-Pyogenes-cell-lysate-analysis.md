@@ -62,12 +62,44 @@ params <- updateParams(params)
 BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, log = FALSE, progressbar = TRUE))
 ```
 
-## Progressive alignment
-`progAlignRuns(dataPath=".", outFile="StrepProgAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
-
 ## MST alignment
 
 `mstAlignRuns(dataPath=".", outFile="StrepMSTAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
 
 ## Star alignment
 `alignTargetedRuns(dataPath=".", outFile="StrepStarAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
+
+## Progressive alignment
+`progAlignRuns(dataPath=".", outFile="StrepProgAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
+
+For downstream analysis, I will analyze progressive aligned results. First, I will filter results based on `mscore`, since a peptide may have multiple charge-states, those signals will be pulled-in if any charge-state below FDR cutoff. Subsequently, we will also map transition IDs to intensities. If required, further filter based on global peptide and protein FDR.
+
+```
+# Filter based on feature FDR.
+df <- read.table("StrepProgAlign.tsv", header = TRUE, sep = "\t", na.strings = c("NA", ""))
+df <- dplyr::group_by(df, peptide_id, run) %>%
+  dplyr::mutate(m_score = ifelse(is.na(m_score) & any(!is.na(m_score)), min(m_score, na.rm = T), m_score)) %>%
+  dplyr::mutate(m_score = min(m_score))
+df <- dplyr::filter(df, alignment_rank == 1L & m_score <= 0.025)
+df <- df[,c("peptide_id","precursor","run","intensity")]
+
+# Get transition IDs
+library(data.table)
+query <- "SELECT PRECURSOR.ID AS precursor,
+GROUP_CONCAT(TRANSITION_PRECURSOR_MAPPING.TRANSITION_ID ,';') AS transitionID
+FROM PRECURSOR
+INNER JOIN TRANSITION_PRECURSOR_MAPPING ON PRECURSOR.ID = TRANSITION_PRECURSOR_MAPPING.PRECURSOR_ID 
+WHERE PRECURSOR.DECOY = 0
+GROUP BY precursor;"
+con <- DBI::dbConnect(RSQLite::SQLite(), dbname = "osw/Strep.merged.osw")
+transitions <- DBI::dbGetQuery(con, query)
+DBI::dbDisconnect(con)
+transitions <- as.data.table(transitions)
+transitions$transitionID <- lapply(transitions$transitionID,function(i) as.integer(strsplit(i,";")[[1]]))
+transitions <- transitions[transitions$precursor %in% unique(df$precursor),]
+df <- merge(as.data.table(df), transitions, by = "precursor")
+df$intensity <- lapply(df$intensity, function(x) as.numeric(strsplit(x, ",")[[1]]))
+df <- df[, lapply(.SD, unlist), by = .(peptide_id, precursor, run)]
+df <- merge(df, proteins,by = "peptide_id", all.x = TRUE)
+df <- df[intensity > 0,]
+```
