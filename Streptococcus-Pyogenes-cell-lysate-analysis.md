@@ -72,7 +72,7 @@ BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, log = FALSE, pr
 ## Progressive alignment
 `progAlignRuns(dataPath=".", outFile="StrepProgAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
 
-For downstream analysis, I will analyze progressive aligned results. First, I will filter results based on `mscore`, since a peptide may have multiple charge-states, those signals will be pulled-in if any charge-state below FDR cutoff. Subsequently, we will also map transition IDs to intensities. If required, further filter based on global peptide and protein FDR.
+For downstream analysis, I will analyze progressive aligned results. First, I will filter results based on `mscore`, since a peptide may have multiple charge-states, those signals will be pulled-in if any charge-state below FDR cutoff. Subsequently, we will also map transition IDs to intensities.
 
 ```
 # Filter based on feature FDR.
@@ -101,7 +101,6 @@ transitions <- transitions[transitions$precursor %in% unique(df$precursor),]
 df <- merge(as.data.table(df), transitions, by = "precursor")
 df$intensity <- lapply(df$intensity, function(x) as.numeric(strsplit(x, ",")[[1]]))
 df <- df[, lapply(.SD, unlist), by = .(peptide_id, precursor, run)]
-df <- merge(df, proteins,by = "peptide_id", all.x = TRUE)
 df <- df[intensity > 0,]
 ```
 
@@ -130,4 +129,29 @@ df <- dplyr::group_by(df, peptide_id, run) %>%
 df <- merge(df, qdf)
 df <- dplyr::filter(df, alignment_rank == 1L & (m_score <= 0.025 | (is.na(m_score) & qvalue <= 0.025)))
 df <- df[,c("peptide_id","precursor","run","intensity")]
+```
+
+## Map Proteins to the table
+If required, we can add protein names and filter based on global peptide and protein FDR. 
+```
+query <- "SELECT PEPTIDE_PROTEIN_MAPPING.PEPTIDE_ID AS peptide_id,
+PROTEIN.ID AS protein_id,
+PROTEIN.PROTEIN_ACCESSION AS accession
+FROM PROTEIN
+INNER JOIN PEPTIDE_PROTEIN_MAPPING ON PEPTIDE_PROTEIN_MAPPING.PROTEIN_ID = PROTEIN.ID
+WHERE PROTEIN.DECOY = 0
+ORDER BY peptide_id"
+con <- DBI::dbConnect(RSQLite::SQLite(), dbname = "osw/Strep.merged.osw")
+proteins <- DBI::dbGetQuery(con, query)
+DBI::dbDisconnect(con)
+df <- merge(df, proteins,by = "peptide_id", all.x = TRUE)
+
+con <- DBI::dbConnect(RSQLite::SQLite(), dbname = "osw/Strep.merged.osw")
+globalPeptide <- DBI::dbGetQuery(con, "SELECT SCORE_PEPTIDE.PEPTIDE_ID AS ID, SCORE_PEPTIDE.QVALUE AS qvalue
+ FROM SCORE_PEPTIDE WHERE SCORE_PEPTIDE.CONTEXT = 'global'")
+globalProtein <- DBI::dbGetQuery(con, "SELECT SCORE_PROTEIN.PROTEIN_ID AS ID, SCORE_PROTEIN.QVALUE AS qvalue
+ FROM SCORE_PROTEIN WHERE SCORE_PROTEIN.CONTEXT = 'global'")
+DBI::dbDisconnect(con)
+df <- df[df$peptide_id %in% globalPeptide$ID[globalPeptide$qvalue <= 0.01],]
+df <- df[df$protein_id %in% globalProtein$ID[globalProtein$qvalue <= 0.01],]
 ```
