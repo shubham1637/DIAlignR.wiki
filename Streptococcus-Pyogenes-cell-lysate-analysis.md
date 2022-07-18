@@ -37,7 +37,37 @@ We can export the table now without performing cross-run alignment.
 `pyprophet export --in=Strep.merged.osw --out=Strep.tsv --format=legacy_merged --max_global_peptide_qvalue 0.05 --max_global_protein_qvalue 0.05`
 
 # DIAlignR
-We prefer to use progressive alignment for single-column and fewer runs. As, we will get a master chromatogram for each peptide which is helpful for visualization.
+We prefer to use progressive alignment for single-column and fewer runs. As, we will get a master chromatogram for each peptide which is helpful for visualization.   
+
+```
+library(DIAlignR) # Version 2.3.1
+library(data.table)
+library(BiocParallel)
+dir() # "osw" "xics"
+updateParams <- function(params){
+  params[["globalAlignmentFdr"]] <- 0.0001
+  params[["hardConstrain"]] <- TRUE
+  params[["RSEdistFactor"]] <- 4.0
+  params[["goFactor"]] <- 1L
+  params[["geFactor"]] <- 100L
+  params[["gapQuantile"]] <- 0.8
+  params[["transitionIntensity"]] <- TRUE
+  params[["baseSubtraction"]] <- TRUE
+  params[["baselineType"]] <- "vertical_division_min"
+  params
+}
+
+params <- paramsDIAlignR()
+params <- updateParams(params)
+BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, log = FALSE, progressbar = TRUE))
+```
+
 ## Progressive alignment
+`progAlignRuns(dataPath=".", outFile="StrepProgAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
+
 ## MST alignment
+
+`mstAlignRuns(dataPath=".", outFile="StrepMSTAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
+
 ## Star alignment
+`alignTargetedRuns(dataPath=".", outFile="StrepStarAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
