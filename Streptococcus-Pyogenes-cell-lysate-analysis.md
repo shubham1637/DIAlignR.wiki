@@ -77,6 +77,7 @@ For downstream analysis, I will analyze progressive aligned results. First, I wi
 ```
 # Filter based on feature FDR.
 df <- read.table("StrepProgAlign.tsv", header = TRUE, sep = "\t", na.strings = c("NA", ""))
+# Next line is for signal integration across charges.
 df <- dplyr::group_by(df, peptide_id, run) %>%
   dplyr::mutate(m_score = ifelse(is.na(m_score) & any(!is.na(m_score)), min(m_score, na.rm = T), m_score)) %>%
   dplyr::mutate(m_score = min(m_score))
@@ -102,4 +103,31 @@ df$intensity <- lapply(df$intensity, function(x) as.numeric(strsplit(x, ",")[[1]
 df <- df[, lapply(.SD, unlist), by = .(peptide_id, precursor, run)]
 df <- merge(df, proteins,by = "peptide_id", all.x = TRUE)
 df <- df[intensity > 0,]
+```
+
+## Signal Integration across Runs
+For peptides not found in other runs within a certain FDR threshold, DIAlignR creates calculates a peak by mapping retention time boundaries from a run that has the peak. This peak doesn't have `mscore` associated with it, hence, to control their inclusion we use experiment-wide peptide `qvalue` score.  
+```
+query <- "SELECT SCORE_PEPTIDE.PEPTIDE_ID AS peptide_id,
+RUN.FILENAME AS run,
+SCORE_PEPTIDE.QVALUE AS qvalue
+FROM SCORE_PEPTIDE
+INNER JOIN RUN ON RUN.ID = SCORE_PEPTIDE.RUN_ID
+WHERE SCORE_PEPTIDE.CONTEXT = 'experiment-wide'
+ORDER BY peptide_id;"
+con <- DBI::dbConnect(RSQLite::SQLite(), dbname = "osw/Strep.merged.osw")
+output <- DBI::dbSendQuery(con, statement = query)
+qdf <- DBI::dbFetch(output)
+DBI::dbClearResult(output)
+DBI::dbDisconnect(con)
+qdf <- unique(qdf) # It contains qvalue for each
+
+# Read the DIAlignR output and filter based on qvalue
+df <- read.table(filename, header = TRUE, sep = "\t", na.strings = c("NA", ""), colClasses = colTypes)
+df <- dplyr::group_by(df, peptide_id, run) %>%
+  dplyr::mutate(m_score = ifelse(is.na(m_score) & any(!is.na(m_score)), min(m_score, na.rm = T), m_score)) %>%
+  dplyr::mutate(m_score = min(m_score))
+df <- merge(df, qdf)
+df <- dplyr::filter(df, alignment_rank == 1L & (m_score <= 0.025 | (is.na(m_score) & qvalue <= 0.025)))
+df <- df[,c("peptide_id","precursor","run","intensity")]
 ```
