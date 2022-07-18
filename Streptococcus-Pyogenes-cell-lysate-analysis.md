@@ -155,3 +155,43 @@ DBI::dbDisconnect(con)
 df <- df[df$peptide_id %in% globalPeptide$ID[globalPeptide$qvalue <= 0.01],]
 df <- df[df$protein_id %in% globalProtein$ID[globalProtein$qvalue <= 0.01],]
 ```
+
+Next, we can identify relevant transitions and peptides for each protein and carry-on with our differential expression analysis.   
+
+## Visualize merged chromatograms
+Progressive alignment produces chromatograms generated with merging of runs. Since, these merged chromatograms are weighted average of parents, they are useful for spotting elution-peaks as noise will average out.   
+From the merging of 0% plasma runs (n=6) and 10% plasma runs(n=5), progressiveAlignment produces chromatograms for hasB peptides. The merged chromatograms and corresponding features are available at `11prog/intermediate` in [PASS01508](http://www.peptideatlas.org/PASS/PASS01508) repo. Copy the `sqMass` files to `xics` directory to proceed.
+```
+library(DIAlignR)
+library(ggplot2)
+peps <- c(18996, 11207, 11315) # Peptide IDs of top3 peptides of hasB protein in the osw file.
+params <- paramsDIAlignR()
+fileInfo <- getRunNames(dataPath=".", oswMerged=TRUE, params)
+precursors <- getPrecursors(fileInfo, oswMerged=TRUE, params[["runType"]], params[["context"]], params[["maxPeptideFdr"]], params[["level"]], params[["useIdentifying"]])
+precursors <- precursors[peptide_id %in% peps, ]
+temp <- data.frame(runName=paste("master",2:3, sep=''), spectraFile = 'NA.mzML.gz',
+                   spectraFileID = rep(bit64::NA_integer64_,2), featureFile='NA.osw',
+                   chromatogramFile=paste("./xics/master",2:3, ".chrom.sqMass",sep=''),
+                   row.names = paste("master",2:3, sep=''))
+fileInfo <- temp
+mzPntrs <- getMZMLpointers(fileInfo)
+prec2chromIndex <- getChromatogramIndices(fileInfo, precursors, mzPntrs, lapply)
+analytes <- precursors$transition_group_id
+runs <- fileInfo$runName
+XICs <- getXICs4AlignObj(mzPntrs, fileInfo, runs, prec2chromIndex, analytes)
+analytes <- names(XICs[[1]])
+for(run in c("master2", "master3")){
+  for(analyte in analytes){
+    if(is.null(XICs[[run]][[analyte]])) next
+    xics <- XICs[[run]][[analyte]]
+    if(run=="master2"){xics <- lapply(xics, function(xic) cbind("time"=xic[,1], "intensity"=xic[,2]/0.77))} # Normalization factor for 0% plasma
+    if(run=="master3"){xics <- lapply(xics, function(xic) cbind("time"=xic[,1], "intensity"=xic[,2]/0.99))} # Normalization factor for 10% plasma
+    xics <- smoothXICs(xics, type = "sgolay", kernelLen = 9L, polyOrd = 3L)
+    xics <- lapply(xics, function(x) {x[x<0] <- 0; x})
+    f <- plotXICgroup(xics, Title = paste(run, analyte))
+    f + coord_cartesian(ylim= c(0, 1000)) + theme(panel.grid.minor.x = element_blank(),
+                  panel.grid.minor.y = element_blank())
+    print(f)
+  }
+}
+```
