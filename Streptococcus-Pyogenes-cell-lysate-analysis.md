@@ -87,11 +87,11 @@ df <- df[,c("peptide_id","precursor","run","intensity")]
 # Get transition IDs
 library(data.table)
 query <- "SELECT PRECURSOR.ID AS precursor,
-GROUP_CONCAT(TRANSITION_PRECURSOR_MAPPING.TRANSITION_ID ,';') AS transitionID
-FROM PRECURSOR
-INNER JOIN TRANSITION_PRECURSOR_MAPPING ON PRECURSOR.ID = TRANSITION_PRECURSOR_MAPPING.PRECURSOR_ID 
-WHERE PRECURSOR.DECOY = 0
-GROUP BY precursor;"
+  GROUP_CONCAT(TRANSITION_PRECURSOR_MAPPING.TRANSITION_ID ,';') AS transitionID
+  FROM PRECURSOR
+  INNER JOIN TRANSITION_PRECURSOR_MAPPING ON PRECURSOR.ID = TRANSITION_PRECURSOR_MAPPING.PRECURSOR_ID 
+  WHERE PRECURSOR.DECOY = 0
+  GROUP BY precursor;"
 con <- DBI::dbConnect(RSQLite::SQLite(), dbname = "osw/Strep.merged.osw")
 transitions <- DBI::dbGetQuery(con, query)
 DBI::dbDisconnect(con)
@@ -109,12 +109,12 @@ df <- df[intensity > 0,]
 For peptides not found in other runs within a certain FDR threshold, DIAlignR creates calculates a peak by mapping retention time boundaries from a run that has the peak. This peak doesn't have `mscore` associated with it, hence, to control their inclusion we use experiment-wide peptide `qvalue` score.  
 ```
 query <- "SELECT SCORE_PEPTIDE.PEPTIDE_ID AS peptide_id,
-RUN.FILENAME AS run,
-SCORE_PEPTIDE.QVALUE AS qvalue
-FROM SCORE_PEPTIDE
-INNER JOIN RUN ON RUN.ID = SCORE_PEPTIDE.RUN_ID
-WHERE SCORE_PEPTIDE.CONTEXT = 'experiment-wide'
-ORDER BY peptide_id;"
+  RUN.FILENAME AS run,
+  SCORE_PEPTIDE.QVALUE AS qvalue
+  FROM SCORE_PEPTIDE
+  INNER JOIN RUN ON RUN.ID = SCORE_PEPTIDE.RUN_ID
+  WHERE SCORE_PEPTIDE.CONTEXT = 'experiment-wide'
+  ORDER BY peptide_id;"
 con <- DBI::dbConnect(RSQLite::SQLite(), dbname = "osw/Strep.merged.osw")
 output <- DBI::dbSendQuery(con, statement = query)
 qdf <- DBI::dbFetch(output)
@@ -122,7 +122,7 @@ DBI::dbClearResult(output)
 DBI::dbDisconnect(con)
 qdf <- unique(qdf) # It contains qvalue for each
 
-# Read the DIAlignR output and filter based on qvalue
+# Read the DIAlignR output, include peaks without mscore, and filter based on qvalue
 df <- read.table(filename, header = TRUE, sep = "\t", na.strings = c("NA", ""), colClasses = colTypes)
 df <- dplyr::group_by(df, peptide_id, run) %>%
   dplyr::mutate(m_score = ifelse(is.na(m_score) & any(!is.na(m_score)), min(m_score, na.rm = T), m_score)) %>%
