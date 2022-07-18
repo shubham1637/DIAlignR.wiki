@@ -132,7 +132,7 @@ df <- df[,c("peptide_id","precursor","run","intensity")]
 ```
 
 ## Map Proteins to the table
-If required, we can add protein names and filter based on global peptide and protein FDR. 
+If required, we can add protein names and filter based on 1% global peptide and protein FDR. 
 ```
 query <- "SELECT PEPTIDE_PROTEIN_MAPPING.PEPTIDE_ID AS peptide_id,
 PROTEIN.ID AS protein_id,
