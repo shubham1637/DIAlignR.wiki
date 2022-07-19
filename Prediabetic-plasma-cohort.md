@@ -1,0 +1,36 @@
+# OpenSWATH
+While running [OpenMS (v2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore), extraction window was set to 600s for one-hour gradient as the libary was not setup-specific. The [plasma library](https://www.embopress.org/doi/full/10.15252/msb.20145728) was modified with latest Uniprot IDs for the analysis.
+
+```
+OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath_maps \
+                  -out_osw filename.osw -out_chrom filename.chrom.mzML \
+                  -threads 8 \
+                  -readOptions cacheWorkingInMemory -tempDirectory /tmp \
+                  -min_upper_edge_dist 1 \
+                  -mz_extraction_window 67 -mz_extraction_window_unit ppm -mz_extraction_window_ms1 35 -mz_extraction_window_ms1_unit ppm \
+                  -Scoring:DIAScoring:dia_extraction_window 67 -Scoring:DIAScoring:dia_extraction_unit ppm \
+                  -enable_ms1 true -Scoring:Scores:use_ms1_mi true \
+                  -rt_extraction_window 600 -extra_rt_extraction_window 50 \
+                  -mz_correction_function quadratic_regression_delta_ppm \
+                  -Scoring:TransitionGroupPicker:background_subtraction exact \
+                  -Scoring:TransitionGroupPicker:PeakIntegrator:baseline_type vertical_division_min \
+                  -Scoring:Scores:use_mi_score true -Scoring:TransitionGroupPicker:compute_total_mi -Scoring:Scores:use_total_mi_score
+```
+The chromatograms were converted to sqMass format using    
+`OpenSwathMzMLFileCacher -in filename.chrom.mzML -out filename.chrom.sqMass -lossy_compression false -threads 8`
+
+# pyProphet
+Next, we scored the features using [pyprophet (v2.1.0)](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore). Since, it is not possible to fit 949 runs in memory, we will [scale-up](http://openswath.org/en/latest/docs/pyprophet.html#scaling-up) the analysis by first subsample each run, and merge them. The merged run will be used to train the model for feature scoring.
+```
+# First subsample features from each run
+for file in osw/*.osw ; do pyprophet subsample --in=$file --out=${file}s --subsample_ratio=0.002; done
+pyprophet merge --template=lib.pqp --out=model.osw osw/*.osws
+pyprophet score --in=model.osw --level=ms1ms2 --classifier=XGBoost --ss_main_score='var_library_rootmeansquare' --ss_initial_fdr=0.15 --ss_iteration_fdr=0.05 --pi0_lambda 0.05 0.99 0.02
+for file in osw/*.osw
+do 
+  pyprophet score --in=$file --apply_weights=model.osw --level=ms1ms2 --classifier=XGBoost --ss_initial_fdr=0.15 --ss_iteration_fdr=0.05 --pi0_lambda 0.05 0.99 0.02
+done
+
+for file in osw/*.osw ; do pyprophet reduce --in=$file --out=${file}r; done
+
+```
