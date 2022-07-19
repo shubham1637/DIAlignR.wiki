@@ -139,3 +139,8 @@ mstScript2(".", outFile, params, oswMerged, scoreFile, peps, mstNet)
 
 ## Analyze DIAlignR output
 Output tables can be concatnated with bash tools.
+```
+head -n 1 plasmaRuns_1_10.tsv > plasmaRuns.tsv
+for file in plasmaRuns_*_10.tsv; do tail -n +2 $file; done >> plasmaRuns.tsv
+```
+
