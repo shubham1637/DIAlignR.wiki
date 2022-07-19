@@ -47,7 +47,7 @@ done
 ```
 
 # TRIC
-[TRIC](https://doi.org/10.1038/nmeth.3954) is the current state-of-the-art method for retention time alignment. It uses global alignment approach to establish peak-mapping. We used [TRIC 0.11.0](https://hub.docker.com/r/shubham1637/msproteomicstools/tags) here.
+[TRIC](https://doi.org/10.1038/nmeth.3954) is the current state-of-the-art method for retention time alignment. It uses global alignment approach to establish peak-mapping. We used [TRIC v0.11.0](https://hub.docker.com/r/shubham1637/msproteomicstools/tags) in this analysis. A detailed tutorial is available [here](http://openswath.org/en/latest/docs/tric.html).
 
 ```
 feature_alignment.py --in *.tsv --out feature_alignment05.tsv --out_matrix feature_matrix05.tsv --alignment_score 0.001 --method LocalMST --realign_method lowess_cython --max_rt_diff 30 --mst:useRTCorrection True --mst:Stdev_multiplier 4.0 --max_fdr_quality 0.05 --target_fdr=0.01 --readmethod cminimal
