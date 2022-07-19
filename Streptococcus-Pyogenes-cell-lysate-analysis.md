@@ -160,7 +160,7 @@ Next, we can identify relevant transitions and peptides for each protein and car
 
 ## Visualize merged chromatograms
 Progressive alignment produces chromatograms generated with merging of runs. Since, these merged chromatograms are weighted average of parents, they are useful for spotting elution-peaks as noise will average out.   
-From the merging of 0% plasma runs (n=6) and 10% plasma runs(n=5), progressiveAlignment produces chromatograms for hasB peptides. The merged chromatograms and corresponding features are available at `11prog/intermediate` in [PASS01508](http://www.peptideatlas.org/PASS/PASS01508) repo. Copy the `sqMass` files to `xics` directory to proceed.
+From the merging of 0% plasma runs (n=6) and 10% plasma runs(n=5), progressiveAlignment produces chromatograms for hasB peptides. The merged chromatograms and corresponding features are available under `11prog/` directory in [PASS01508](http://www.peptideatlas.org/PASS/PASS01508) repo. Copy the `sqMass` files to `xics` directory to proceed.
 ```
 library(DIAlignR)
 library(ggplot2)
