@@ -179,3 +179,50 @@ params[["fraction"]] <- fraction
 progSplit4(dataPath, params, outFile, oswMerged, applyFun=lapply)
 warnings()
 ```
+
+## Analyze DIAlignR output
+The tsv files produced by DIAlignR can be combined with bash:
+```
+head -n 1 AllSite_1_10.tsv > AllSite.tsv
+for file in AllSite_*_10.tsv; do tail -n +2 $file; done >> AllSite.tsv
+```
+
+```
+library(data.table)
+library(dplyr)
+filename <- "model.osw"
+getTransitions <- function(filename){
+  con <- DBI::dbConnect(RSQLite::SQLite(), dbname = filename)
+  peps <- DBI::dbReadTable(con, "PRECURSOR_PEPTIDE_MAPPING")
+  transitions <- DBI::dbReadTable(con, "TRANSITION_PRECURSOR_MAPPING")
+  DBI::dbDisconnect(con); rm(con)
+  transitions <- dplyr::rename(transitions, aggr_Fragment_Annotation = TRANSITION_ID, precursor = PRECURSOR_ID) %>%
+    dplyr::group_by(precursor) %>%
+    dplyr::summarise(aggr_Fragment_Annotation = list(aggr_Fragment_Annotation))
+  transitions <- as.data.table(transitions)
+  transitions
+}
+
+getProteins <- function(filename, file2){
+  con <- DBI::dbConnect(RSQLite::SQLite(), dbname = filename)
+  proteins <- DBI::dbGetQuery(con,
+           "SELECT PEPTIDE_ID As Peptide, PROTEIN_ACCESSION As ProteinName
+           FROM PEPTIDE_PROTEIN_MAPPING
+           INNER JOIN PROTEIN ON PROTEIN.ID = PEPTIDE_PROTEIN_MAPPING.PROTEIN_ID
+           WHERE PROTEIN.DECOY = 0
+           ")
+  DBI::dbDisconnect(con); rm(con)
+  proteins <- proteins[grep("1/", proteins$Protein),]
+  peps <- read.table(file2, header = TRUE, sep=' ')
+  proteins <- proteins[proteins$Peptide %in% peps$ID,]
+  proteins
+}
+
+df <- fread("AllSite.tsv", sep = '\t', header = TRUE)
+transitions <- getTransitions(filename)
+proteins <- getProteins(filename, peps)
+df <- merge(df, transitions, by = "precursor")
+df <- merge(df, proteins, by = "Peptide")
+```
+
+Filter the file based on mscore and use signal integration derived peaks as described [here](https://github.com/shubham1637/DIAlignR/wiki/Streptococcus-Pyogenes-cell-lysate-analysis#progressive-alignment).
