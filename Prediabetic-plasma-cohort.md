@@ -32,5 +32,20 @@ do
 done
 
 for file in osw/*.osw ; do pyprophet reduce --in=$file --out=${file}r; done
+pyprophet merge --template=model.osw --out=model_global.osw osw/*.oswr
+pyprophet peptide --context=experiment-wide --pi0_lambda 0.05 0.99 0.05 --in=model_global.osw
+pyprophet peptide --context=run-specific --pi0_lambda 0.05 0.99 0.05 --in=model_global.osw
+pyprophet peptide --context=global --pi0_lambda 0.05 0.99 0.05 --in=model_global.osw
+pyprophet protein --context=experiment-wide --pi0_lambda 0.05 0.99 0.02 --in=model_global.osw
+pyprophet protein --context=run-specific --pi0_lambda 0.05 0.99 0.02 --in=model_global.osw
+pyprophet protein --context=global --pi0_lambda 0.05 0.99 0.02 --in=model_global.osw
+```
 
+The pyProphet thus provides two files: `model.osw` and `model_global.osw`, with feature scores and peptide+protein scores, respectively.
+We can export the peaks for each run here if alignment is not needed.
+```
+for file in osw/*.osw
+do
+  pyprophet export --in=$file --out=$file'.tsv' --format=legacy_merged --max_rs_peakgroup_qvalue 1.0 --max_global_peptide_qvalue 1.0 --max_global_protein_qvalue 0.1
+done
 ```
