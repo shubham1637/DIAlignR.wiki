@@ -49,3 +49,93 @@ do
   pyprophet export --in=$file --out=$file'.tsv' --format=legacy_merged --max_rs_peakgroup_qvalue 1.0 --max_global_peptide_qvalue 1.0 --max_global_protein_qvalue 0.1
 done
 ```
+
+# DIAlignR
+Since performing alignment for all peptides will be computationally expensive and unnecessary. We will only align peptides that we aim to use downstream, henceforth, we will create separate files with extracted chromatograms for 1% global FDR peptides. In our analysis, we identified xxx peptides which we further processed separately on ten computing nodes. These steps reduce the filesize and chromatograms can be kept at `/localscratch` of each node.  
+
+## Fractionate peptides
+```
+# First get peptides at 1% FDR
+con <- DBI::dbConnect(RSQLite::SQLite(), "model_global.osw")
+query <- "SELECT PEPTIDE_ID, MODIFIED_SEQUENCE, QVALUE FROM SCORE_PEPTIDE
+ INNER JOIN PEPTIDE ON PEPTIDE.ID = SCORE_PEPTIDE.PEPTIDE_ID
+ WHERE SCORE_PEPTIDE.CONTEXT = 'global' AND SCORE_PEPTIDE.QVALUE<=0.01 AND PEPTIDE.DECOY=0"
+peps <- DBI::dbGetQuery(con,query)
+peps <- peps[order(peps$PEPTIDE_ID),]
+write.table(peps, "PeptidesFDR.tsv", row.names = F, quote=F, sep = '\t')
+peps <- peps$PEPTIDE_ID
+```
+
+Fetch chromtograms for the peptides and store them separately for each node. Repeat the code below for each run.
+```
+library(DIAlignR)
+library(data.table)
+fractions <- 10L
+params <- paramsDIAlignR()
+params[["fractionNum"]] <- fractions
+oswIn="model_global.osw"
+files <- list.files(path="xics", pattern="*.chrom.sqMass")
+fileInfo <- getRunNames(".", FALSE, params)
+fileInfo2 <- data.frame(fileInfo)
+fileInfo2[["featureFile"]] <- oswIn
+precursors <- getPrecursors(fileInfo2, FALSE, params[["runType"]], 'global', 1.0, params[["level"]])
+x <- read.table("PeptidesFDR.tsv", sep="\t", header=TRUE)
+peps <- x$PEPTIDE_ID
+precursors <- precursors[peptide_id %in% peps, ]
+setkeyv(precursors, c("peptide_id", "transition_group_id"))
+
+for(fraction in 1:10){
+  params[["fraction"]] <- fraction
+  idx <- DIAlignR:::getPrecursorSubset(precursors, params)
+  precursors2 <- precursors[idx[1]:idx[2],]
+  peps2 <- unique(precursors2$peptide_id)
+  nativeIDs <- getNativeIDs(oswIn, peps2, params, FALSE)
+  xicFileIn <- paste0("xics/",file)
+  xicFileOut<- paste0("xics2/frac",fraction,"/",file)
+  reduceXICs(nativeIDs, xicFileIn, xicFileOut)
+  print(fraction)
+}
+print(file)
+print("Fractionations Done")
+```
+
+## Step 0: Parameters
+For multi-instrument analysis MST alignment is preferred. Since, each node have separate R environment, you need to copy the relevant files to each node and execute the code below. 
+```
+library(DIAlignR)
+library(BiocParallel)
+library(data.table)
+params <- paramsDIAlignR()
+params[["hardConstrain"]] <- TRUE
+params[["transitionIntensity"]] <- TRUE
+params[["maxPeptideFdr"]] <- 0.1
+params[["polyOrd"]] <- 3L
+params[["fractionNum"]] <- 10L
+params[["context"]] <- "experiment-wide"
+scoreFile <- model_global.osw
+oswMerged <- FALSE
+x <- read.table("PeptidesFDR.tsv", sep="\t", header=TRUE)
+peps <- x$PEPTIDE_ID
+outFile <- "PlasmaRuns"
+```
+
+## Step 1: Calculate MST
+We first caluclate the tree and store features for parallel-processing across nodes. The calculated tree will be printed-out on the screen.
+```
+### EXECUTE STEP0 CODE
+BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, progressbar = TRUE))
+mstScript1(".", outFile, params, oswMerged, applyFun = BiocParallel::bplapply)
+```
+
+## Step 2: Align each fraction.
+Copy the files on each computing node, and execute following code. Provide the fraction number you want to align. 
+```
+### EXECUTE STEP0 CODE
+mstNet <- "PRINTED I\n STEP 1"
+fraction <- 7 # 1:fractionNum
+params[["fraction"]] <- fraction
+mstScript2(".", outFile, params, oswMerged, scoreFile, peps, mstNet)
+```
+
+## Analyze DIAlignR output
+Output tables can be concatnated with bash tools.
