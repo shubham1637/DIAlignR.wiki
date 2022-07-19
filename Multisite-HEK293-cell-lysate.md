@@ -1,0 +1,54 @@
+# OpenSWATH
+We ran [OpenMS (v2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore), in a similar way used in the [original paper](https://doi.org/10.1038/s41467-017-00249-5). Since, [pan-human library](https://doi.org/10.1038/sdata.2014.31) was used, extraction window was set to 900s.
+```
+OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath_maps \
+                  -out_osw filename.osw -out_chrom filename.chrom.mzML \
+                  -threads 16 \
+                  -readOptions cacheWorkingInMemory -tempDirectory /tmp \
+                  -min_upper_edge_dist 1 \
+                  -mz_extraction_window 75 -mz_extraction_window_unit ppm -mz_extraction_window_ms1 35 -mz_extraction_window_ms1_unit ppm \
+                  -Scoring:DIAScoring:dia_extraction_window 75 -Scoring:DIAScoring:dia_extraction_unit ppm \
+                  -rt_extraction_window 900 -extra_rt_extraction_window 100 \
+                  -enable_ms1 true -Scoring:Scores:use_ms1_mi true \
+                  -Scoring:Scores:use_mi_score true -Scoring:TransitionGroupPicker:compute_total_mi -Scoring:Scores:use_total_mi_score
+```
+The chromatograms were converted to sqMass format using    
+`OpenSwathMzMLFileCacher -in filename.chrom.mzML -out filename.chrom.sqMass -lossy_compression false -threads 8`
+
+# pyProphet
+Next, we scored the features using [pyprophet (v2.1.0)](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore). Since, it is not possible to fit 949 runs in memory, we will [scale-up](http://openswath.org/en/latest/docs/pyprophet.html#scaling-up) the analysis by first subsample each run, and merge them. The merged run will be used to train the model for feature scoring.
+```
+# First subsample features from each run
+for file in osw/*.osw ; do pyprophet subsample --in=$file --out=${file}s --subsample_ratio=0.005; done
+pyprophet merge --template=lib.pqp --out=model.osw osw/*.osws
+pyprophet score --in=model.osw --level=ms1ms2 --classifier=LDA --ss_initial_fdr=0.15 --ss_iteration_fdr=0.05 --pi0_lambda 0.4 0 0.
+for file in osw/*.osw
+do 
+  pyprophet score --in=$file --apply_weights=model.osw --level=ms1ms2 --classifier=LDA --ss_initial_fdr=0.15 --ss_iteration_fdr=0.05 --pi0_lambda 0.4 0 0.
+done
+
+for file in osw/*.osw ; do pyprophet reduce --in=$file --out=${file}r; done
+pyprophet merge --template=model.osw --out=model_global.osw osw/*.oswr
+pyprophet peptide --context=experiment-wide --pi0_lambda 0.1 0.5 0.05 --in=model_global.osw
+pyprophet peptide --context=run-specific --pi0_lambda 0.1 0.5 0.05 --in=model_global.osw
+pyprophet peptide --context=global --pi0_lambda 0.1 0.5 0.05 --in=model_global.osw
+pyprophet protein --context=experiment-wide --pi0_lambda 0.1 0.5 0.05 --in=model_global.osw
+pyprophet protein --context=run-specific --pi0_lambda 0.1 0.5 0.05 --in=model_global.osw
+pyprophet protein --context=global --pi0_lambda 0.1 0.5 0.05 --in=model_global.osw
+```
+
+The pyProphet thus provides two files: `model.osw` and `model_global.osw`, with feature scores and peptide+protein scores, respectively.
+We can export the peaks for each run here if alignment is not needed.
+```
+for file in osw/*.osw
+do
+  pyprophet export --in=$file --out=$file'.tsv' --format=legacy_merged --max_rs_peakgroup_qvalue 1.0 --max_global_peptide_qvalue 0.01 --max_global_protein_qvalue 0.01
+done
+```
+
+# TRIC
+[TRIC](https://doi.org/10.1038/nmeth.3954) is the current state-of-the-art method for retention time alignment. It uses global alignment approach to establish peak-mapping. We used [TRIC 0.11.0](https://hub.docker.com/r/shubham1637/msproteomicstools/tags) here.
+
+```
+feature_alignment.py --in *.tsv --out feature_alignment05.tsv --out_matrix feature_matrix05.tsv --alignment_score 0.001 --method LocalMST --realign_method lowess_cython --max_rt_diff 30 --mst:useRTCorrection True --mst:Stdev_multiplier 4.0 --max_fdr_quality 0.05 --target_fdr=0.01 --readmethod cminimal
+```
