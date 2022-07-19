@@ -131,9 +131,51 @@ mstNet <- "PRINTED I\n PREVIOUS STEP"
 DIAlignR::script2(dataPath, outFile, params, oswMerged, scoreFile, peps, mstNet, applyFun = lapply)
 ```
 
-
 ## Progressive alignment
-`progAlignRuns(dataPath=".", outFile="StrepProgAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
+We divide the calculation here in 18 nodes. In general, it cuts the hierarchical tree into 18 branches and alignment is performed on each branch independently, that are later combined.   
+  At first, we calculate the tree and store the features and other relevant structures in a `RData` object. The tree will be printed-out on screen.   
 
-For downstream analysis, I will analyze progressive aligned results. First, I will filter results based on `mscore`, since a peptide may have multiple charge-states, those signals will be pulled-in if any charge-state below FDR cutoff. Subsequently, we will also map transition IDs to intensities.
+### Step1 Calculate hierarchical tree
+```
+### EXECUTE STEP0 CODE
+params[["fractionNum"]] <- 18L
+params[["batchSize"]] <- 10000L
+outFile <- "AllSiteProg"
 
+BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, progressbar = TRUE))
+progTree1(dataPath, outFile, params, oswMerged=oswMerged, scoreFile=scoreFile, peps=peps, applyFun = BiocParallel::bplapply)
+warnings()
+```
+
+### Step2 Perform alignment for each branch
+Copy the relevent files on each node. Execute the code below for each fraction.
+```
+### EXECUTE STEP0 CODE
+params[["fractionNum"]] <- 18L
+params[["batchSize"]] <- 10000L
+fraction <- 7 # 1:fractionNum
+params[["fraction"]] <- fraction 
+progSplit2(dataPath, params, outFile, oswMerged, applyFun=lapply)
+warnings()
+```
+
+### Step3 Combine all branches
+This step combines all branches and creates a root node. Subsequenly, alignment is propagated from root to all 18 branches.
+```
+### EXECUTE STEP0 CODE
+params[["fractionNum"]] <- 18L
+params[["batchSize"]] <- 10000L
+progComb3(dataPath, params, outFile, oswMerged, applyFun=lapply)
+warnings()
+```
+
+### Step4 Propagate alignment to leaves
+Propagate peak mappings to all runs. Execute the code below to separately for each computing node.
+```
+params[["fractionNum"]] <- 18L
+params[["batchSize"]] <- 10000L
+fraction <- 7 # 1:fractionNum
+params[["fraction"]] <- fraction 
+progSplit4(dataPath, params, outFile, oswMerged, applyFun=lapply)
+warnings()
+```
