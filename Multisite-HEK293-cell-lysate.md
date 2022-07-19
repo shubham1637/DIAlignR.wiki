@@ -1,5 +1,5 @@
 # OpenSWATH
-We ran [OpenMS (v2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore), in a similar way used in the [original paper](https://doi.org/10.1038/s41467-017-00249-5). Since, [pan-human library](https://doi.org/10.1038/sdata.2014.31) was used, extraction window was set to 900s.
+We ran [OpenMS (v2.6.0)](https://hub.docker.com/layers/openms/executables/latest/images/sha256-84191d62898dc940ccfb208d5e64329f540cb84a84eea89ee4de02833f2d76b4?context=explore) in a similar way as used in the [original paper](https://doi.org/10.1038/s41467-017-00249-5). Since [pan-human library](https://doi.org/10.1038/sdata.2014.31) was used, extraction window was set to 900s.
 ```
 OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath_maps \
                   -out_osw filename.osw -out_chrom filename.chrom.mzML \
@@ -16,7 +16,7 @@ The chromatograms were converted to sqMass format using
 `OpenSwathMzMLFileCacher -in filename.chrom.mzML -out filename.chrom.sqMass -lossy_compression false -threads 8`
 
 # pyProphet
-Next, we scored the features using [pyprophet (v2.1.0)](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore). Since, it is not possible to fit 949 runs in memory, we will [scale-up](http://openswath.org/en/latest/docs/pyprophet.html#scaling-up) the analysis by first subsample each run, and merge them. The merged run will be used to train the model for feature scoring.
+Next, we scored the features using [pyprophet (v2.1.0)](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore). Since merging scores of 229 runs is memory-intensive, we will [scale-up](http://openswath.org/en/latest/docs/pyprophet.html#scaling-up) the analysis by first subsample each run, and merge them. The merged run will be used to train the model for feature scoring.
 ```
 # First subsample features from each run
 for file in osw/*.osw ; do pyprophet subsample --in=$file --out=${file}s --subsample_ratio=0.005; done
@@ -55,3 +55,85 @@ feature_alignment.py --in *.tsv --out feature_alignment05.tsv --out_matrix featu
  --max_rt_diff 30 --mst:useRTCorrection True --mst:Stdev_multiplier 4.0 
  --max_fdr_quality 0.05 --target_fdr=0.01 --readmethod cminimal
 ```
+
+# DIAlignR
+Similar to the [Streptococcus data](https://github.com/shubham1637/DIAlignR/wiki/Streptococcus-Pyogenes-cell-lysate-analysis#dialignr), we performed alignment using three multirun methods. However, we divided the computation across multiple nodes to speed-up the alignment. We will only align peptides which are necessary, here defined as identified at 1% global FDR. This would reduce number of alignments and save computation time.   
+
+### Get peptides to be aligned
+```
+# First get peptides at 1% FDR
+con <- DBI::dbConnect(RSQLite::SQLite(), "model_global.osw")
+query <- "SELECT PEPTIDE_ID, MODIFIED_SEQUENCE, QVALUE FROM SCORE_PEPTIDE
+ INNER JOIN PEPTIDE ON PEPTIDE.ID = SCORE_PEPTIDE.PEPTIDE_ID
+ WHERE SCORE_PEPTIDE.CONTEXT = 'global' AND SCORE_PEPTIDE.QVALUE<=0.01 AND PEPTIDE.DECOY=0"
+peps <- DBI::dbGetQuery(con,query)
+peps <- peps[order(peps$PEPTIDE_ID),]
+write.table(peps, "Peptides1FDR.tsv", row.names = F, quote=F, sep = '\t')
+```
+
+### Step 0: Parameters
+Since, each node have separate R environment, you need to copy the relevant files to each node and execute the code below.
+```
+library(DIAlignR)
+library(BiocParallel)
+fractions <- 10
+params <- paramsDIAlignR()
+params[["transitionIntensity"]] <- TRUE
+params[["hardConstrain"]] <- TRUE
+params[["globalAlignmentFdr"]] <- 0.0001
+params[["polyOrd"]] <- 3L
+params[["RSEdistFactor"]] <- 4.0
+params[["fractionNum"]] <- fractions
+params[["batchSize"]] <- 1000L
+params[["context"]] <- "experiment-wide"
+
+oswMerged <- FALSE
+scoreFile <- 'model_global.osw'
+x <- read.table("Peptides1FDR.tsv", sep="\t", header=TRUE)
+peps <- x$ID
+dataPath <- "."
+```
+
+## Star alignment
+Execute the code below once. This step reads osw files and store features in a RData object.
+```
+### EXECUTE STEP0 CODE
+outFile <- "AllSiteStar"
+BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, progressbar = TRUE))
+DIAlignR::script1(dataPath, outFile, params, oswMerged, applyFun = BiocParallel::bplapply)}
+```
+
+Copy the files on each computing node, and execute following code. Provide the fraction number you want to align. 
+```
+### EXECUTE STEP0 CODE
+outFile <- "AllSiteStar"
+fraction <- 7 # 1:fractionNum
+params[["fraction"]] <- fraction
+DIAlignR::script2(dataPath, outFile, params, oswMerged, scoreFile=scoreFile, peps=peps)
+```
+
+## MST alignment
+Execute the code below. This step calculates the MST, reads osw files, and store features in a RData object.
+```
+### EXECUTE STEP0 CODE
+outFile <- "AllSiteMst"
+BiocParallel::register(BiocParallel::MulticoreParam(workers = 4, progressbar = TRUE))
+mstScript1(dataPath, outFile, params, oswMerged, applyFun = BiocParallel::bplapply)
+```
+
+Copy the files on each computing node, and execute following code. Provide the fraction number you want to align. 
+```
+### EXECUTE STEP0 CODE
+outFile <- "AllSiteMst"
+fraction <- 7 # 1:fractionNum
+params[["fraction"]] <- fraction
+mstNet <- "PRINTED I\n PREVIOUS STEP"
+DIAlignR::script2(dataPath, outFile, params, oswMerged, scoreFile, peps, mstNet, applyFun = lapply)
+```
+
+
+## Progressive alignment
+`progAlignRuns(dataPath=".", outFile="StrepProgAlign", params=params, runs=runs, applyFun=BiocParallel::bplapply)`
+
+For downstream analysis, I will analyze progressive aligned results. First, I will filter results based on `mscore`, since a peptide may have multiple charge-states, those signals will be pulled-in if any charge-state below FDR cutoff. Subsequently, we will also map transition IDs to intensities.
+
