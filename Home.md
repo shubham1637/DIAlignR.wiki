@@ -10,4 +10,4 @@ Follwing datasets were analyzed with DIAlignR in the paper:
 
 2. Multisite HEK293 cell lysate: Total 229 runs of HEK293 cell lysate were acquired in 11 different labs. The data was analyzed with pan-human library. Since merging of osw file would result into a file that can't fit in the memory, we scored it using subsampling. For alignment, chromtograms belonging to 1% peptide FDR were kept to reduce the size of sqMass files.
 
-3. Prediabetic plasma cohort: We analyzed 949 plasma samples with a plasma library. Similar to multisite data, the subsampling method was used for scoring and a subset of chromatograms were kept for signal alignment.
+3. [Prediabetic plasma cohort](https://github.com/shubham1637/DIAlignR/wiki/Prediabetic-plasma-cohort): We analyzed 949 plasma samples with a plasma library. Similar to multisite data, the subsampling method was used for scoring and a subset of chromatograms were kept for signal alignment.
