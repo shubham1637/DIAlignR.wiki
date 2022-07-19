@@ -195,3 +195,11 @@ for(run in c("master2", "master3")){
   }
 }
 ```
+
+## Pairwise alignment
+By default, we use hybrid method for pairwise chromatogram alignment. Other available methods are `local` and `global`. Local method uses MS/MS chromatgrams only, Gloabl alignment is similar to the [TRIC](https://doi.org/10.1038/nmeth.3954) method. 
+```
+params <- paramsDIAlignR()
+params[["alignType"]] <- "local" # local global hybrid
+```
+
