@@ -1,7 +1,8 @@
----
 title: "LFQBench MultiSpecies DIAlignR Benchmark"
+
+
+---
 author: "Justin Sing, University of Toronto"
-date: "`r Sys.Date()`"
 output:
   html_document:
     code_folding: hide
