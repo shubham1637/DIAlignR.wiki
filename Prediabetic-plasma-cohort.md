@@ -19,7 +19,7 @@ OpenSwathWorkflow -in filename.mzML.gz -tr lib.pqp -tr_irt iRT.TraML -sort_swath
 The chromatograms were converted to sqMass format using    
 `OpenSwathMzMLFileCacher -in filename.chrom.mzML -out filename.chrom.sqMass -lossy_compression false -threads 8`
 
-# pyProphet
+# PyProphet
 Next, we scored the features using [pyprophet (v2.1.0)](https://hub.docker.com/layers/pyprophet/pyprophet/pyprophet/2.1.10/images/sha256-a6b6bfe767b039321a93212782cf787f3c151a4910bee029af98185e03a60ef5?context=explore). Since, it is not possible to fit 949 runs in memory, we will [scale-up](http://openswath.org/en/latest/docs/pyprophet.html#scaling-up) the analysis by first subsample each run, and merge them. The merged run will be used to train the model for feature scoring.
 ```
 # First subsample features from each run
@@ -41,7 +41,7 @@ pyprophet protein --context=run-specific --pi0_lambda 0.05 0.99 0.02 --in=model_
 pyprophet protein --context=global --pi0_lambda 0.05 0.99 0.02 --in=model_global.osw
 ```
 
-The pyProphet thus provides two files: `model.osw` and `model_global.osw`, with feature scores and peptide+protein scores, respectively.
+The PyProphet thus provides two files: `model.osw` and `model_global.osw`, with feature scores and peptide+protein scores, respectively.
 We can export the peaks for each run here if alignment is not needed.
 ```
 for file in osw/*.osw
